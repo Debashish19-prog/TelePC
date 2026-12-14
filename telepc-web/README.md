@@ -7,6 +7,18 @@ home ("your files, finally beautiful"). TelePC was called Homy Web until Decembe
 It runs entirely in the browser: no server, no database. TelePC signs in to Telegram with MTProto (GramJS), creates a
 private channel called **TelePC**, and stores every file there as a message.
 
+**Live:** https://telepc.pages.dev
+
+## Deploy
+
+```bash
+npm run deploy
+```
+
+This builds the site without the API keys in `.env` (see `.env.hosted`), so they don't end up in public files, and
+uploads `dist/` to the `telepc` project on Cloudflare Pages. It needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` in the environment (kept in `../telepc-bot/.secrets.local`, which git ignores).
+
 ## Run it
 
 ```bash
