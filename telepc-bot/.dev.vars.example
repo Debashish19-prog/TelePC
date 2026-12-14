@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `npm run dev`. In production, set these with `npx wrangler secret put NAME`.
+BOT_TOKEN=123456:ABC-your-token-from-BotFather
+OWNER_ID=your-numeric-telegram-user-id
+WEBHOOK_SECRET=any-long-random-string_letters-digits-dashes
+# TG_API=http://127.0.0.1:8799   # optional: a fake Telegram Bot API for local tests

@@ -1,0 +1,16 @@
+# Dependencies and builds
+node_modules/
+dist/
+.wrangler/
+
+# Secrets: never committed
+.env
+.env.local
+.dev.vars
+.secrets.local
+
+# Local snapshots and the original app's source material (large binaries)
+backups/
+*.dmg
+*.webm
+*.log

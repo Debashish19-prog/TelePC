@@ -1,0 +1,13 @@
+{
+  // TelePC's Telegram bot: a Cloudflare Worker that Telegram calls through a webhook.
+  // Secrets (set with `npx wrangler secret put NAME`): BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "telepc-bot",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "TELEPC", "class_name": "TelePCBot" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TelePCBot"] }]
+}
