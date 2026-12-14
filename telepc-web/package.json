@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:hosted": "tsc --noEmit && vite build --mode hosted",
+    "deploy": "npm run build:hosted && ../telepc-bot/node_modules/.bin/wrangler pages deploy --branch main --commit-dirty=true",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },

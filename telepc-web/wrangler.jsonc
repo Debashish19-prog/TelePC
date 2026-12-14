@@ -1,0 +1,8 @@
+{
+  // TelePC's website on Cloudflare Pages: https://telepc.pages.dev
+  // Deploy with `npm run deploy` (built without the API keys in .env, see .env.hosted).
+  "$schema": "../telepc-bot/node_modules/wrangler/config-schema.json",
+  "name": "telepc",
+  "compatibility_date": "2025-09-01",
+  "pages_build_output_dir": "./dist"
+}
