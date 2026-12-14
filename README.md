@@ -12,6 +12,7 @@
 <img alt="Storage" src="https://img.shields.io/badge/storage-your%20Telegram-2AABEE?style=flat-square">
 <img alt="Price" src="https://img.shields.io/badge/price-free-a855f7?style=flat-square">
 <img alt="Runs in the browser" src="https://img.shields.io/badge/runs%20in-your%20browser-f97316?style=flat-square">
+<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square"></a>
 
 </div>
 
@@ -193,6 +194,10 @@ details, and hash-wasm for fast hashing.
 | [`telepc-web/`](telepc-web/) | The website: React + TypeScript, everything runs in the browser |
 | [`telepc-bot/`](telepc-bot/) | The optional Telegram bot: a Cloudflare Worker |
 | [`docs/`](docs/) | Screenshots, the demo video and the architecture diagram |
+
+## 📄 License
+
+[MIT](LICENSE): free to use, change and share, as long as the copyright notice stays.
 
 ## 🙏 Credits
 
