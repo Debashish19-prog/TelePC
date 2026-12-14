@@ -1,0 +1,20 @@
+# Security headers for https://telepc.pages.dev (Cloudflare Pages reads this file; `npm run dev` doesn't).
+#
+# The Telegram login lives in this site's storage, so any script that runs here could take over the
+# whole Telegram account. The policy below lets only this site's own files run: no inline scripts,
+# no eval, no other site's code except the OCR engine, pinned to the exact version on jsDelivr. The
+# page may connect only to Telegram's web servers and the OCR language data, and no other site may
+# frame TelePC.
+#
+# When changing what the app loads, keep this in step:
+# - wss://*.web.telegram.org     GramJS (useWSS), including the "-1" download servers
+# - cdn.jsdelivr.net/npm/...     tesseract.js worker + core + English data (src/lib/ocr.ts); the
+#                                version must match package.json's tesseract.js, or OCR stops working
+# - 'wasm-unsafe-eval'           WebAssembly: hash-wasm, the OCR engine, pdf.js
+# - frame-src blob:              the PDF preview (src/components/Preview.tsx)
+# - font-src data:               Vite inlines the smallest font files into the CSS
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/tesseract.js@v7.0.0/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v7.0.0/; worker-src 'self' blob:; connect-src 'self' blob: data: wss://*.web.telegram.org https://cdn.jsdelivr.net/npm/@tesseract.js-data/; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; manifest-src 'self'
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=()

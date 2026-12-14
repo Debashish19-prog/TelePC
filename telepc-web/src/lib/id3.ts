@@ -1,3 +1,5 @@
+import { safeMime } from "./safeMime";
+
 /**
  * Minimal ID3v2 (2.2 / 2.3 / 2.4) reader: title, artist, album and the
  * embedded cover picture. Reads only the tag at the start of the file.
@@ -67,7 +69,9 @@ function picture(data: Uint8Array, v22: boolean): { blob: Blob; type: number } |
   if (p >= data.length) return undefined;
   if (!mime.includes("/")) mime = `image/${mime}`;
   mime = mime.replace("image/jpg", "image/jpeg");
-  return { blob: new Blob([data.slice(p)], { type: mime }), type };
+  // The tag names the picture's type itself: only ever let it be an image (safeMime.ts).
+  const safe = safeMime(mime);
+  return { blob: new Blob([data.slice(p)], { type: safe.startsWith("image/") ? safe : "application/octet-stream" }), type };
 }
 
 export async function readTags(file: Blob): Promise<AudioTags> {

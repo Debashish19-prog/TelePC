@@ -9,6 +9,7 @@ import { DAY, formatBytes, plural } from "../lib/format";
 import { guessMime, looksLikeScreenshot } from "../lib/kinds";
 import { extractPdfText, prepareFile, sha256 } from "../lib/media";
 import { PIECE_MIME, pieceName, planPieces } from "../lib/pieces";
+import { safeMime } from "../lib/safeMime";
 import { cleanSidecar, MAX_SIDECAR_BYTES } from "../lib/validate";
 import { compact, readExif, readVideoDate, type ByteSource, type FileMeta } from "../lib/meta";
 import { readTags } from "../lib/id3";
@@ -886,6 +887,9 @@ const blobPending = new Map<number, Promise<Blob>>();
 const BLOB_BUDGET = 400e6;
 
 function remember(id: number, blob: Blob): { blob: Blob; url: string } {
+  // The URL belongs to this site: a file's claimed type must never turn it into a page (safeMime.ts).
+  const type = safeMime(blob.type);
+  if (blob.type !== type) blob = new Blob([blob], { type });
   const entry = { blob, url: URL.createObjectURL(blob) };
   blobCache.set(id, entry);
   let total = 0;

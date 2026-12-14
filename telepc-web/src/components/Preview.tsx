@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen, Play, St
 import { useEffect, useState } from "react";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { isTextLike, typeLabel } from "../lib/kinds";
+import { looksLikePdf } from "../lib/safeMime";
 import type { FileRecord } from "../lib/types";
 import {
   getFileBlob, getFileUrl, markOpened, openInTelegram, saveToDevice, showInTelePC, toggleFavourite, trashFiles,
@@ -14,6 +15,30 @@ import { Thumb } from "./Thumb";
 
 const BROWSER_IMAGES = ["jpg", "jpeg", "png", "gif", "webp", "svg", "avif", "bmp", "ico"];
 const BROWSER_VIDEO = ["mp4", "webm", "mov", "m4v", "ogv"];
+
+/**
+ * A PDF shows in a frame, and a frame of a blob: URL belongs to this site. The type the file
+ * claims can't be trusted (safeMime.ts), so the frame only ever gets "application/pdf", which
+ * the browser's PDF viewer draws and never runs as a page, and only if the bytes are a PDF.
+ */
+async function pdfUrl(id: number): Promise<string> {
+  const blob = await getFileBlob(id);
+  if (!(await looksLikePdf(blob))) throw new Error("it isn't a real PDF inside. Download it if you trust where it came from.");
+  return URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+}
+
+/**
+ * SVG pictures can hold script. An <img> never runs it, but "Open image in new tab" on a blob:
+ * URL would, as this site. A data: URL opens with no site of its own, so it is safe either way.
+ */
+function svgDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error("Couldn't read the picture"));
+    reader.readAsDataURL(new Blob([blob], { type: "image/svg+xml" }));
+  });
+}
 
 /**
  * Fits the image inside the window (never enlarging small images). If the
@@ -62,6 +87,7 @@ function Body({ f }: { f: FileRecord }) {
 
   useEffect(() => {
     let alive = true;
+    let made: string | undefined; // an object URL this preview made, freed when it closes
     setUrl(undefined);
     setText(undefined);
     setError(undefined);
@@ -71,18 +97,33 @@ function Body({ f }: { f: FileRecord }) {
       setUrl(streamed);
       return;
     }
+    const fail = (e: Error) => alive && setError(e.message);
     if (wantsText) {
       getFileBlob(f.id)
         .then((b) => b.slice(0, 2_000_000).text())
         .then((t) => alive && setText(t))
-        .catch((e: Error) => alive && setError(e.message));
+        .catch(fail);
+    } else if (f.ext === "pdf") {
+      pdfUrl(f.id)
+        .then((u) => {
+          if (!alive) return URL.revokeObjectURL(u);
+          made = u;
+          setUrl(u);
+        })
+        .catch(fail);
+    } else if (f.ext === "svg") {
+      getFileBlob(f.id)
+        .then(svgDataUrl)
+        .then((u) => alive && setUrl(u))
+        .catch(fail);
     } else {
       getFileUrl(f.id)
         .then((u) => alive && setUrl(u))
-        .catch((e: Error) => alive && setError(e.message));
+        .catch(fail);
     }
     return () => {
       alive = false;
+      if (made) URL.revokeObjectURL(made);
     };
   }, [f.id, previewable, wantsText, tooBig, f.ext]);
 

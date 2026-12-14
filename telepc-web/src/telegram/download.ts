@@ -1,5 +1,6 @@
 import bigInt from "big-integer";
 import { Api, type TelegramClient } from "telegram";
+import { safeMime } from "../lib/safeMime";
 
 /**
  * Fast downloads. GramJS's own downloader asks for one 128 KB piece at a time
@@ -177,6 +178,6 @@ export class RemoteFile {
       }
     };
     await Promise.all(Array.from({ length: Math.min(WORKERS, total) }, worker));
-    return new Blob(parts as BlobPart[], { type: this.loc.mime });
+    return new Blob(parts as BlobPart[], { type: safeMime(this.loc.mime) });
   }
 }

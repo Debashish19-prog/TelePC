@@ -1,6 +1,7 @@
 import { tg } from "../telegram/client";
 import { CHUNK } from "../telegram/download";
 import { locate } from "../lib/pieces";
+import { safeMime } from "../lib/safeMime";
 import { cachedBlob, missingText, remoteFile, setChunkSource } from "./actions";
 import { get, selectLibrary } from "./store";
 
@@ -150,7 +151,7 @@ export function initStreaming() {
     readRange(req.id, req.start, req.end).then(
       (r) => {
         const buf = r.data.buffer.byteLength === r.data.byteLength ? r.data.buffer : r.data.slice().buffer;
-        port.postMessage({ ok: true, size: r.size, mime: r.mime, data: buf }, [buf as ArrayBuffer]);
+        port.postMessage({ ok: true, size: r.size, mime: safeMime(r.mime), data: buf }, [buf as ArrayBuffer]);
       },
       (e: unknown) => port.postMessage({ ok: false, error: e instanceof Error ? e.message : String(e) }),
     );

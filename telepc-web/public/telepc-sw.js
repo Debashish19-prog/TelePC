@@ -3,10 +3,53 @@
  * /__telepc/stream/<channel>/<id>/<name> by asking the TelePC page (which is signed
  * in to Telegram) for those bytes. Everything else goes to the network as usual.
  * See src/store/stream.ts.
+ *
+ * These answers are on TelePC's own address, and the bytes and their claimed type come from files
+ * in Telegram that anyone may have made. So an answer must never become a page that runs as TelePC:
+ * - the type is reduced to one the browser only plays or draws (safeMime);
+ * - a file opened as a page, not as a <video>/<audio> source, is always downloaded instead;
+ * - every answer carries a sandboxing CSP and nosniff, in case a browser renders it anyway.
  */
 
 const PREFIX = new URL("__telepc/stream/", self.registration.scope).pathname;
 const TIMEOUT = 90_000;
+const DOWNLOAD = "application/octet-stream";
+const PAGE_DESTINATIONS = ["document", "iframe", "frame", "object", "embed"];
+const GUARD = {
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+};
+
+/** The same check as src/lib/safeMime.ts (a service worker can't import app code): keep them in step. */
+function safeMime(mime) {
+  const m = String(mime || "").split(";")[0].trim().toLowerCase();
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(m) || /xml|html|script/.test(m)) return DOWNLOAD;
+  if (m.startsWith("image/") || m.startsWith("video/") || m.startsWith("audio/")) return m;
+  if (m === "application/pdf" || m === "application/ogg" || m === "text/plain") return m;
+  return DOWNLOAD;
+}
+
+function fileName(url) {
+  try {
+    return decodeURIComponent(url.pathname.split("/").pop() || "") || "file";
+  } catch {
+    return "file";
+  }
+}
+
+/** Headers for a file's bytes: a safe type, the guard, and "download it" unless a player asked. */
+function fileHeaders(event, url, mime, extra) {
+  const headers = { ...GUARD, "Content-Type": safeMime(mime), "Accept-Ranges": "bytes", ...extra };
+  if (url.searchParams.has("download") || PAGE_DESTINATIONS.includes(event.request.destination)) {
+    headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(fileName(url))}`;
+  }
+  return headers;
+}
+
+function textResponse(text, status, extra) {
+  return new Response(text, { status, headers: { ...GUARD, "Content-Type": "text/plain; charset=utf-8", ...extra } });
+}
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -43,7 +86,7 @@ async function stream(event, url) {
   const [channel, idText] = url.pathname.slice(PREFIX.length).split("/");
   const id = Number(idText);
   const client = await pickClient(event);
-  if (!client || !id) return new Response("Open TelePC to play this file", { status: 503 });
+  if (!client || !id) return textResponse("Open TelePC to play this file", 503);
 
   const range = event.request.headers.get("range");
   const match = range && /^bytes=(\d+)-(\d*)$/.exec(range.trim());
@@ -53,18 +96,15 @@ async function stream(event, url) {
       const end = match[2] ? Number(match[2]) : undefined;
       const r = await ask(client, { channel, id, start, end });
       if (start >= r.size) {
-        return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${r.size}` } });
+        return textResponse("", 416, { "Content-Range": `bytes */${r.size}` });
       }
       const len = r.data.byteLength;
       return new Response(r.data, {
         status: 206,
-        headers: {
-          "Content-Type": r.mime,
+        headers: fileHeaders(event, url, r.mime, {
           "Content-Length": String(len),
           "Content-Range": `bytes ${start}-${start + len - 1}/${r.size}`,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "no-store",
-        },
+        }),
       });
     }
 
@@ -84,14 +124,9 @@ async function stream(event, url) {
         if (offset >= r.size) controller.close();
       },
     });
-    const headers = { "Content-Type": first.mime, "Content-Length": String(first.size), "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
-    // ?download=1: hand it to the browser's download manager, for browsers without a save dialog.
-    if (url.searchParams.has("download")) {
-      const name = decodeURIComponent(url.pathname.split("/").pop() || "file");
-      headers["Content-Disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
-    }
-    return new Response(body, { status: 200, headers });
+    // ?download=1 (browsers without a save dialog) hands it to the browser's download manager.
+    return new Response(body, { status: 200, headers: fileHeaders(event, url, first.mime, { "Content-Length": String(first.size) }) });
   } catch (err) {
-    return new Response(String((err && err.message) || err), { status: 502 });
+    return textResponse(String((err && err.message) || err), 502);
   }
 }
