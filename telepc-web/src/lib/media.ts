@@ -197,8 +197,8 @@ async function photoInfo(file: Blob): Promise<Partial<Prepared>> {
   return { ...info, width: info.width ?? exif.width, height: info.height ?? exif.height, meta: exif.meta };
 }
 
-export async function prepareFile(file: File, onHashProgress?: (p: number) => void, signal?: AbortSignal): Promise<Prepared> {
-  const hash = await sha256(file, onHashProgress, signal);
+/** Everything but the hash, which the caller works out first (sha256) so a duplicate is caught before this work. */
+export async function prepareFile(file: File, hash: string): Promise<Prepared> {
   // Trust the bytes over the name: a photo saved without an extension, or a PDF called .bin.
   const sniffed = await sniffType(file);
   const mime = sniffed && (!file.type || file.type === "application/octet-stream" || kindOf(file.name, file.type) === "other") ? sniffed.mime : undefined;

@@ -21,6 +21,7 @@ export interface BaseRecord {
   size: number;
   mime: string;
   createdAt: number; // original file time (ms)
+  modified?: number; // the file's own modified time when it was uploaded (ms), to skip it when uploaded again
   addedAt: number; // when it reached Telegram (ms)
   source?: Source;
   hash?: string; // "sha256:<hex>" or "doc:<telegram document id>"

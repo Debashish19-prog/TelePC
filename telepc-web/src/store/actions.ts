@@ -7,7 +7,7 @@ import {
 } from "../lib/folders";
 import { DAY, formatBytes, plural } from "../lib/format";
 import { guessMime, looksLikeScreenshot } from "../lib/kinds";
-import { extractPdfText, prepareFile } from "../lib/media";
+import { extractPdfText, prepareFile, sha256 } from "../lib/media";
 import { PIECE_MIME, pieceName, planPieces } from "../lib/pieces";
 import { cleanSidecar, MAX_SIDECAR_BYTES } from "../lib/validate";
 import { compact, readExif, readVideoDate, type ByteSource, type FileMeta } from "../lib/meta";
@@ -976,6 +976,51 @@ function updateTask(id: string, patch: Partial<UploadTask>) {
   set({ uploads: get().uploads.map((t) => (t.id === id ? { ...t, ...patch } : t)) });
 }
 
+/**
+ * Progress, at most every half percent: hashing and sending report every few hundred KB, and each
+ * report re-renders the upload list, which for a big folder holds thousands of files.
+ */
+const shownProgress = new Map<string, number>();
+function setProgress(id: string, p: number) {
+  if (p < 1 && Math.abs(p - (shownProgress.get(id) ?? -1)) < 0.005) return;
+  shownProgress.set(id, p);
+  updateTask(id, { progress: p });
+}
+
+const ALREADY_THERE = "Already in TelePC";
+
+/** Files in TelePC by folder and name, rebuilt only when the library changes. */
+let known: { lib: ReturnType<typeof lib>; byPath: Map<string, FileRecord[]> } | null = null;
+function filesAt(folder: string, name: string): FileRecord[] {
+  const l = lib();
+  if (known?.lib !== l) {
+    const byPath = new Map<string, FileRecord[]>();
+    for (const f of l.live) {
+      if (f.missing) continue; // a big file whose upload didn't finish: upload carries it on
+      const k = `${f.folder}\0${f.name}`;
+      const list = byPath.get(k);
+      if (list) list.push(f);
+      else byPath.set(k, [f]);
+    }
+    known = { lib: l, byPath };
+  }
+  return known.byPath.get(`${folder}\0${name}`) ?? [];
+}
+
+/**
+ * Same folder, name, size and modified time as a file uploaded from this or another device: the
+ * same file, so it is skipped without reading it. This is what makes uploading a folder again,
+ * after an upload broke off, quick. Anything less certain is hashed (sameContent).
+ */
+function alreadyUploaded(folder: string, file: File): boolean {
+  if (!file.lastModified) return false;
+  return filesAt(folder, file.name).some((f) => f.size === file.size && f.modified === file.lastModified);
+}
+
+function sameContent(folder: string, name: string, hash: string): boolean {
+  return filesAt(folder, name).some((f) => f.hash === hash);
+}
+
 /** The folder on screen ("" = top level), or undefined on other pages. */
 export function currentFolder(): string | undefined {
   const r = get().route;
@@ -985,20 +1030,18 @@ export function currentFolder(): string | undefined {
 export function addFiles(files: File[], folder?: string) {
   if (!files.length) return;
   const target = folder ?? currentFolder() ?? "";
+  let skipped = 0;
   const tasks: UploadTask[] = files.map((file) => {
     const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? "";
     const dir = rel.split("/").slice(0, -1).join("/");
-    return {
-      id: uid(),
-      name: file.name,
-      size: file.size,
-      folder: dir ? joinPath(target, dir) : target,
-      status: "queued",
-      progress: 0,
-      file,
-    };
+    const into = dir ? joinPath(target, dir) : target;
+    const task: UploadTask = { id: uid(), name: file.name, size: file.size, folder: into, status: "queued", progress: 0, file };
+    if (!alreadyUploaded(into, file)) return task;
+    skipped++;
+    return { ...task, status: "skipped", progress: 1, error: ALREADY_THERE, file: undefined };
   });
   set({ uploads: [...get().uploads, ...tasks], uploadsCollapsed: false });
+  if (skipped) toast(skipped === files.length ? `All ${plural(skipped, "file")} are already in TelePC` : `Skipped ${plural(skipped, "file")} already in TelePC`);
   pump();
 }
 
@@ -1045,12 +1088,13 @@ async function runUpload(id: string): Promise<void> {
       return;
     }
     const file = task.file!;
-    const prepared = await prepareFile(file, (p) => updateTask(id, { progress: p * 0.12 }), controller.signal);
-    const dupe = lib().live.find((f) => f.hash === prepared.hash && f.folder === task.folder && f.name === file.name && !f.missing);
-    if (dupe) {
-      updateTask(id, { status: "skipped", progress: 1, error: "Already in TelePC", file: undefined });
+    // Checked again here: the library may have finished loading, or grown, since the file was added.
+    const hash = alreadyUploaded(task.folder, file) ? undefined : await sha256(file, (p) => setProgress(id, p * 0.12), controller.signal);
+    if (!hash || sameContent(task.folder, file.name, hash)) {
+      updateTask(id, { status: "skipped", progress: 1, error: ALREADY_THERE, file: undefined });
       return;
     }
+    const prepared = await prepareFile(file, hash);
     const source = sourceFromName(file.name);
     const captionMeta: st.CaptionMeta = {
       v: 1,
@@ -1081,7 +1125,7 @@ async function runUpload(id: string): Promise<void> {
       duration: prepared.duration,
       title: prepared.title,
       artist: prepared.artist,
-      onProgress: (p) => updateTask(id, { progress: 0.12 + p * 0.88 }),
+      onProgress: (p) => setProgress(id, 0.12 + p * 0.88),
       signal: controller.signal,
     });
     if (prepared.thumb) {
@@ -1097,6 +1141,7 @@ async function runUpload(id: string): Promise<void> {
     const cancelled = (e as Error).name === "AbortError";
     updateTask(id, { status: cancelled ? "cancelled" : "error", error: cancelled ? undefined : errText(e) });
   } finally {
+    shownProgress.delete(id);
     updateTask(id, { controller: undefined });
   }
 }
@@ -1129,7 +1174,7 @@ async function uploadInPieces(
       mime: PIECE_MIME,
       caption: st.encodeCaption({ ...base, p: { i: i + 1, n: plan.length, z: file.size, mt: mime, g } }),
       thumb: i === 0 ? thumb : undefined,
-      onProgress: (p) => updateTask(taskId, { progress: 0.12 + (0.88 * (done + p * (end - start))) / file.size }),
+      onProgress: (p) => setProgress(taskId, 0.12 + (0.88 * (done + p * (end - start))) / file.size),
       signal,
     });
     if (i === 0 && thumb) {

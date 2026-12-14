@@ -293,6 +293,7 @@ export function parseMessage(msg: Api.Message): Parsed {
       size,
       mime,
       createdAt: takenAt ?? meta?.m ?? addedAt,
+      modified: typeof meta?.m === "number" ? meta.m : undefined,
       addedAt,
       source,
       hash: meta?.h ?? docHash,

@@ -2,7 +2,7 @@ import {
   CircleAlert, CircleCheck, ClipboardCopy, Download, ExternalLink, Eye, FolderInput, FolderOpen, House, LogOut, Pencil, RotateCw,
   Search, Settings, Star, Trash2, Undo2, X, ChevronDown, ChevronUp,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   baseName, cleanName, cleanTag, COLOR_INK, COLOR_LABEL, FOLDER_COLORS, folderLabel, isWithin, joinPath, sameTag, tagColor,
 } from "../lib/folders";
@@ -15,7 +15,7 @@ import {
   navigate, openDialog, openInTelegram, openPreview, promptRename, renameFolder, restoreFiles, retryUpload, saveToDevice, setFolderColor,
   setFolderTags, showInTelePC, toggleFavourite, trashFiles,
 } from "../store/actions";
-import { get, selectLibrary, set, useStore } from "../store/store";
+import { get, selectLibrary, set, useStore, type UploadTask } from "../store/store";
 import { visible } from "./FileViews";
 import { FolderGlyph } from "./Icons";
 import { PopMenu, type MenuEntry } from "./PopMenu";
@@ -380,6 +380,43 @@ function useUploadSpeed(active: boolean): number | null {
   return speed;
 }
 
+/** One row; unchanged rows skip re-rendering while the others report progress. */
+const UploadRow = memo(function UploadRow({ t }: { t: UploadTask }) {
+  return (
+    <div className="up-row">
+      <div className="up-text">
+        <div className="up-name ellipsis" title={t.name}>
+          {t.name}
+        </div>
+        <div className={`up-sub${t.status === "error" ? " err" : ""} ellipsis`}>
+          {t.status === "queued" && `Waiting · ${folderLabel(t.folder)}`}
+          {t.status === "preparing" && "Checking file contents…"}
+          {t.status === "uploading" && `${Math.round(t.progress * 100)}% · ${formatBytes(t.size)} to ${folderLabel(t.folder)}`}
+          {t.status === "done" && `Added to ${folderLabel(t.folder)}`}
+          {t.status === "skipped" && (t.error ?? "Skipped")}
+          {t.status === "cancelled" && "Cancelled"}
+          {t.status === "error" && (t.error ?? "Upload failed")}
+        </div>
+        {["preparing", "uploading"].includes(t.status) && (
+          <div className="up-bar">
+            <i style={{ width: `${Math.round(t.progress * 100)}%` }} />
+          </div>
+        )}
+      </div>
+      {["queued", "preparing", "uploading"].includes(t.status) && (
+        <button className="icon-btn" aria-label={`Cancel ${t.name}`} onClick={() => cancelUpload(t.id)}>
+          <X size={14} />
+        </button>
+      )}
+      {t.status === "error" && (t.file || t.url) && (
+        <button className="icon-btn" aria-label={`Retry ${t.name}`} onClick={() => retryUpload(t.id)}>
+          <RotateCw size={14} />
+        </button>
+      )}
+    </div>
+  );
+});
+
 export function Uploads() {
   const uploads = useStore((s) => s.uploads);
   const collapsed = useStore((s) => s.uploadsCollapsed);
@@ -387,11 +424,15 @@ export function Uploads() {
   const speed = useUploadSpeed(active.some((t) => t.status === "uploading"));
   if (!uploads.length) return null;
   const failed = uploads.filter((t) => t.status === "error").length;
+  const skipped = uploads.filter((t) => t.status === "skipped").length;
+  const added = uploads.filter((t) => t.status === "done").length;
   const title = active.length
     ? `Uploading ${plural(active.length, "file")}…`
     : failed
       ? `${plural(failed, "upload")} failed`
-      : `Added ${plural(uploads.filter((t) => t.status === "done").length, "file")}`;
+      : skipped && !added
+        ? `${plural(skipped, "file")} already in TelePC`
+        : `Added ${plural(added, "file")}${skipped ? ` · ${skipped} already there` : ""}`;
   return (
     <div className="uploads" role="status">
       <div className="uploads-head">
@@ -412,37 +453,7 @@ export function Uploads() {
       {!collapsed && (
         <div className="uploads-list">
           {uploads.map((t) => (
-            <div className="up-row" key={t.id}>
-              <div className="up-text">
-                <div className="up-name ellipsis" title={t.name}>
-                  {t.name}
-                </div>
-                <div className={`up-sub${t.status === "error" ? " err" : ""} ellipsis`}>
-                  {t.status === "queued" && `Waiting · ${folderLabel(t.folder)}`}
-                  {t.status === "preparing" && "Checking file contents…"}
-                  {t.status === "uploading" && `${Math.round(t.progress * 100)}% · ${formatBytes(t.size)} to ${folderLabel(t.folder)}`}
-                  {t.status === "done" && `Added to ${folderLabel(t.folder)}`}
-                  {t.status === "skipped" && (t.error ?? "Skipped")}
-                  {t.status === "cancelled" && "Cancelled"}
-                  {t.status === "error" && (t.error ?? "Upload failed")}
-                </div>
-                {["preparing", "uploading"].includes(t.status) && (
-                  <div className="up-bar">
-                    <i style={{ width: `${Math.round(t.progress * 100)}%` }} />
-                  </div>
-                )}
-              </div>
-              {["queued", "preparing", "uploading"].includes(t.status) && (
-                <button className="icon-btn" aria-label={`Cancel ${t.name}`} onClick={() => cancelUpload(t.id)}>
-                  <X size={14} />
-                </button>
-              )}
-              {t.status === "error" && (t.file || t.url) && (
-                <button className="icon-btn" aria-label={`Retry ${t.name}`} onClick={() => retryUpload(t.id)}>
-                  <RotateCw size={14} />
-                </button>
-              )}
-            </div>
+            <UploadRow key={t.id} t={t} />
           ))}
         </div>
       )}
